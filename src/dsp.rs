@@ -6,6 +6,8 @@ use crate::math::{cos, ln, pow10, sin, sinh};
 pub const DEFAULT_SR: u32 = 48_000;
 /// Highest sample rate used after sanitizing.
 pub const MAX_SR: u32 = 768_000;
+/// Lowest configure sample rate where Nyquist headroom exceeds 10 Hz.
+pub const MIN_SR: u32 = 23;
 /// Number of peaking bands.
 pub const EQ_BAND_COUNT: usize = 10;
 /// Default high-pass cutoff in Hz.
@@ -64,7 +66,7 @@ const TAU: f64 = core::f64::consts::TAU;
 /// Why `configure` refused a setup.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfigError {
-    /// `sample_rate` was 0.
+    /// `sample_rate` was below `MIN_SR`.
     SampleRate,
     /// `channels` was not 1 or 2.
     Channels,
@@ -76,7 +78,7 @@ impl ConfigError {
     /// A short message for the host.
     pub fn message(self, channels: u32) -> &'static str {
         match self {
-            Self::SampleRate => "sample_rate must be greater than 0",
+            Self::SampleRate => "sample_rate must be at least 23 Hz",
             Self::Channels => {
                 if channels == 0 {
                     "channels must be 1 or 2, got 0"
@@ -159,7 +161,8 @@ pub fn sanitize_sr(sr: u32) -> u32 {
 /// Clamp `freq_hz` to `[10.0, sanitize_sr(sr) as f64 * 0.45]`.
 pub fn nyquist_limit(freq_hz: f64, sr: u32) -> f64 {
     let hi = sanitize_sr(sr) as f64 * 0.45;
-    freq_hz.clamp(10.0, hi)
+    let lo = 10.0_f64.min(hi);
+    freq_hz.clamp(lo, hi)
 }
 
 /// Octave-band Q at `freq_hz` and sample rate `sr`.
@@ -251,7 +254,7 @@ impl Biquad {
     pub fn highpass(freq_hz: f64, q: f64, sr: u32) -> Self {
         let fc = nyquist_limit(freq_hz, sr);
         let qq = if q > 0.05 { q } else { DEFAULT_HPF_Q };
-        let w0 = TAU * fc / sr as f64;
+        let w0 = TAU * fc / sanitize_sr(sr) as f64;
         let cosw = cos(w0);
         let alpha = sin(w0) / (2.0 * qq);
         let b0 = (1.0 + cosw) * 0.5;
@@ -271,7 +274,7 @@ impl Biquad {
         let fc = nyquist_limit(freq_hz, sr);
         let qq = if q > 0.05 { q } else { 1.0 };
         let a = pow10(gain_db / 40.0);
-        let w0 = TAU * fc / sr as f64;
+        let w0 = TAU * fc / sanitize_sr(sr) as f64;
         let cosw = cos(w0);
         let alpha = sin(w0) / (2.0 * qq);
         let b0 = 1.0 + alpha * a;
@@ -408,7 +411,7 @@ impl ParametricEq {
         channels: u32,
         params: ParametricEqParams,
     ) -> Result<(), ConfigError> {
-        if sample_rate == 0 {
+        if sample_rate < MIN_SR {
             return Err(ConfigError::SampleRate);
         }
         if channels != 1 && channels != 2 {
@@ -417,9 +420,9 @@ impl ParametricEq {
         if !params.is_finite() {
             return Err(ConfigError::NonFinite);
         }
-        let reset =
-            !self.configured || self.sample_rate != sample_rate || self.channels != channels;
-        self.sample_rate = sample_rate;
+        let sr = sanitize_sr(sample_rate);
+        let reset = !self.configured || self.sample_rate != sr || self.channels != channels;
+        self.sample_rate = sr;
         self.channels = channels;
         self.configured = true;
         self.params = params.clamped();
@@ -848,5 +851,44 @@ mod tests {
         assert_eq!(sanitize_sr(44100), 44100);
         assert_eq!(nyquist_limit(1.0, 48000), 10.0);
         assert_eq!(nyquist_limit(30_000.0, 48000), 48000.0 * 0.45);
+    }
+
+    #[test]
+    fn configure_sample_rate_bounds() {
+        let mut eq = ParametricEq::new();
+        let params = ParametricEqParams::default();
+        for sr in [0_u32, 1, 22] {
+            assert_eq!(eq.configure(sr, 1, params), Err(ConfigError::SampleRate));
+        }
+        for sr in [23_u32, 48_000, 1_000_000] {
+            eq.configure(sr, 1, params).unwrap();
+            assert_eq!(eq.sample_rate(), sanitize_sr(sr));
+        }
+    }
+
+    #[test]
+    fn nyquist_limit_low_rates_do_not_panic() {
+        for sr in 1..=22_u32 {
+            let fc = nyquist_limit(1000.0, sr);
+            let hi = sanitize_sr(sr) as f64 * 0.45;
+            assert!(fc.is_finite());
+            assert!(fc <= hi + 1e-12);
+        }
+    }
+
+    #[test]
+    fn biquad_uses_sanitize_sr() {
+        let hp0 = Biquad::highpass(80.0, DEFAULT_HPF_Q, 0);
+        let hp48 = Biquad::highpass(80.0, DEFAULT_HPF_Q, 48_000);
+        assert_eq!(hp0, hp48);
+        let pk0 = Biquad::peaking(1000.0, 1.0, 6.0, 0);
+        let pk48 = Biquad::peaking(1000.0, 1.0, 6.0, 48_000);
+        assert_eq!(pk0, pk48);
+        let hp1m = Biquad::highpass(80.0, DEFAULT_HPF_Q, 1_000_000);
+        let hp768 = Biquad::highpass(80.0, DEFAULT_HPF_Q, 768_000);
+        assert_eq!(hp1m, hp768);
+        let pk1m = Biquad::peaking(1000.0, 1.0, 6.0, 1_000_000);
+        let pk768 = Biquad::peaking(1000.0, 1.0, 6.0, 768_000);
+        assert_eq!(pk1m, pk768);
     }
 }
