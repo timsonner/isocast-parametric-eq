@@ -1,0 +1,24 @@
+id = "parametric-eq"
+name = "Parametric EQ"
+version = "0.1.0"
+api = 1
+description = "10-band octave-spaced parametric EQ and optional high-pass WebAssembly audio filter."
+license = "MIT OR Apache-2.0"
+
+[[audio_filters]]
+id = "parametric-eq"
+component = "parametric_eq.wasm"
+sidechain = false
+params.hpf_enabled = { type = "bool", default = false, doc = "Enable the RBJ high-pass filter before the EQ bands." }
+params.hpf_hz = { type = "f32", default = 80.0, min = 20.0, max = 400.0, doc = "High-pass cutoff frequency in Hz." }
+params.eq_enabled = { type = "bool", default = true, doc = "Enable the 10-band peaking EQ." }
+params.gain_31_5_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 31.5 Hz peaking band in dB." }
+params.gain_63_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 63 Hz peaking band in dB." }
+params.gain_125_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 125 Hz peaking band in dB." }
+params.gain_250_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 250 Hz peaking band in dB." }
+params.gain_500_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 500 Hz peaking band in dB." }
+params.gain_1k_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 1 kHz peaking band in dB." }
+params.gain_2k_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 2 kHz peaking band in dB." }
+params.gain_4k_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 4 kHz peaking band in dB." }
+params.gain_8k_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 8 kHz peaking band in dB." }
+params.gain_16k_hz_db = { type = "f32", default = 0.0, min = -12.0, max = 12.0, doc = "Gain of the 16 kHz peaking band in dB." }

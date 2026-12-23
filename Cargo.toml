@@ -1,0 +1,23 @@
+[package]
+name = "parametric_eq"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+description = "10-band octave-spaced parametric EQ and optional high-pass WebAssembly audio filter."
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wit-bindgen = { version = "0.57.1", default-features = false, features = ["macros", "realloc"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+panic = "abort"

@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-wasip2
+      - name: cargo fmt
+        run: cargo fmt --check
+      - name: cargo clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: cargo clippy wasm
+        run: cargo clippy --target wasm32-wasip2 --lib -- -D warnings
+      - name: cargo test
+        run: cargo test
+      - name: hygiene
+        run: ./tools/check-hygiene.sh
+      - name: build wasm
+        run: ./build.sh
+      - name: check wasm component
+        run: python3 tools/check-wasm-component.py parametric_eq.wasm
+      - name: install wasm-tools
+        run: |
+          curl -fsSL -o /tmp/wasm-tools.tar.gz https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz
+          echo "cd8f0476b2cf39b5ea938b1617cfd26b288323049ba623db111b49da718fd4a1  /tmp/wasm-tools.tar.gz" | sha256sum -c
+          tar -xzf /tmp/wasm-tools.tar.gz -C /tmp
+          echo "/tmp/wasm-tools-1.264.0-x86_64-linux" >> "$GITHUB_PATH"
+      - name: verify component imports
+        run: |
+          wit="$(wasm-tools component wit parametric_eq.wasm)"
+          printf '%s\n' "$wit"
+          printf '%s\n' "$wit" | grep -F "import isocast:plugin/host@1.0.0"
+          printf '%s\n' "$wit" | grep -F "export configure:"
+          printf '%s\n' "$wit" | grep -F "export latency:"
+          printf '%s\n' "$wit" | grep -F "export process:"
+          printf '%s\n' "$wit" | grep -F "export reset:"
+          if printf '%s\n' "$wit" | grep -F "wasi:"; then
+            exit 1
+          fi
+          imports="$(printf '%s\n' "$wit" | grep -E '^[[:space:]]*import ' || true)"
+          printf '%s\n' "$imports" | grep -F "import isocast:plugin/host@1.0.0"
+          extra="$(printf '%s\n' "$imports" | grep -Fv "isocast:plugin/host@1.0.0" | grep -Fv "isocast:plugin/types@1.0.0" | grep -c . || true)"
+          test "$extra" = "0"
+      - name: upload plugin artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: parametric-eq-plugin
+          path: |
+            parametric_eq.wasm
+            isocast-plugin.toml
